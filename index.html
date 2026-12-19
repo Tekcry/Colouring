@@ -413,6 +413,7 @@ async function syncShared(){
   }catch(e){} finally{ syncing=false; }
 }
 window.addEventListener('online', syncShared);
+setInterval(()=>{ if(!document.hidden) syncShared(); }, 5*60*1000);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) syncShared(); });
 
 $('#fileIn').onchange = e => { const f=[...e.target.files]; e.target.value=''; importFiles(f); };
