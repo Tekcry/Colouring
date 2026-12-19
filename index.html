@@ -58,7 +58,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
 #stage canvas{position:absolute;left:0;top:0;display:block}
 #line{pointer-events:none}
 #zoomReset{position:absolute;right:10px;top:10px;display:none;z-index:3}
-.tools{display:flex;gap:8px;align-items:center;justify-content:flex-start;scrollbar-width:none;padding:8px calc(var(--safe-r) + 8px) 4px calc(var(--safe-l) + 8px);overflow-x:auto}
+.tools{display:flex;gap:10px;align-items:center;justify-content:flex-start;scrollbar-width:none;padding:8px calc(var(--safe-r) + 10px) 8px calc(var(--safe-l) + 10px);overflow-x:auto}
 .tools>:first-child{margin-left:auto}.tools>:last-child{margin-right:auto}.tools::-webkit-scrollbar{display:none}
 .tool{width:62px;height:62px;border-radius:20px;background:#fff;box-shadow:var(--shadow);font-size:32px;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;position:relative}
 .tool small{font-size:11px;font-weight:800;margin-top:-2px}
@@ -67,11 +67,11 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
 .size{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center}
 .size i{display:block;border-radius:50%;background:var(--ink)}
 .size.on{background:#efe7ff}
-.colours{display:flex;gap:8px;padding:6px calc(var(--safe-r) + 12px) calc(var(--safe-b) + 10px) calc(var(--safe-l) + 12px);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.colours{display:flex;gap:14px;padding:8px calc(var(--safe-r) + 14px) calc(var(--safe-b) + 12px) calc(var(--safe-l) + 14px);overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .colours::-webkit-scrollbar{display:none}
+.colours>:first-child{margin-left:auto}.colours>:last-child{margin-right:auto}
 .sw{width:50px;height:50px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 3px rgba(0,0,0,.12),var(--shadow);position:relative}
-.sw.on{box-shadow:0 0 0 4px #fff,0 0 0 8px var(--ink)}
-.sw.on{margin:0 6px}
+.sw.on{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--ink)}
 .sw.picker{background:conic-gradient(red,orange,yellow,lime,cyan,blue,magenta,red)}
 .sw.picker input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
 .stk{width:56px;height:56px;border-radius:16px;background:#fff;font-size:34px;flex:none;box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center}
@@ -469,7 +469,7 @@ function markColour(){ document.querySelectorAll('#colours .sw').forEach(b=>b.cl
 function setTool(t){
   const wasSticker = tool==='sticker'; tool=t;
   document.querySelectorAll('.tool').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
-  $('#sizes').style.display = t==='fill' ? 'none' : 'flex';
+  $('#sizes').style.visibility = t==='fill' ? 'hidden' : 'visible';
   if(wasSticker || t==='sticker') buildColours();
 }
 document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
