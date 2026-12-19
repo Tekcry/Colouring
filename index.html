@@ -326,7 +326,7 @@ let editing = false;
 async function showGallery(){
   $('#paint').classList.remove('on'); $('#gallery').classList.add('on');
   const all = await dbAll();
-  const mine = all.filter(r=>r.kind==='import').sort((a,b)=>(b.updated||b.created)-(a.updated||a.created));
+  const mine = all.filter(r=>r.kind==='import'||r.kind==='shared').sort((a,b)=>(b.updated||b.created)-(a.updated||a.created));
   const starters = all.filter(r=>r.kind==='starter').sort((a,b)=>a.order-b.order);
   const my = $('#myGrid'), st = $('#starterGrid'); my.innerHTML=''; st.innerHTML='';
   const add = document.createElement('button'); add.className='tile add';
@@ -337,12 +337,14 @@ async function showGallery(){
 }
 function tile(r){
   const b = document.createElement('div'); b.className='tile';
-  b.innerHTML = `<img src="${r.thumb}" alt="">${r.line?'':'<span class="blank">📄<br>Blank paper</span>'}<button class="x">${r.kind==='import'?'✕':'↺'}</button>`;
+  b.innerHTML = `<img src="${r.thumb}" alt="">${r.line?'':'<span class="blank">📄<br>Blank paper</span>'}<button class="x">${r.kind==='starter'?'↺':'✕'}</button>`;
   b.onclick = e => { if(e.target.classList.contains('x')) return; openPage(r.id); };
   b.querySelector('.x').onclick = async e => {
     e.stopPropagation();
-    if(r.kind==='import'){
-      if(await confirmBox('Delete this picture?','It will be gone for good.')){ await dbDel(r.id); showGallery(); }
+    if(r.kind==='import'||r.kind==='shared'){
+      if(await confirmBox('Delete this picture?','It will be gone from this device.')){
+        if(r.kind==='shared') await dbPut({id:r.id, kind:'hidden'}); else await dbDel(r.id);
+        showGallery(); }
     } else {
       if(await confirmBox('Rub it all out?','This picture will go back to blank.')){
         r.paint=null; r.updated=0; r.thumb = makeThumb(r.line?await blobToImage(r.line):null,null,r.w,r.h); await dbPut(r); showGallery();
@@ -353,46 +355,80 @@ function tile(r){
 }
 $('#editBtn').onclick = () => { editing=!editing; $('#gallery').classList.toggle('editing',editing); $('#editBtn').classList.toggle('on',editing); $('#editBtn').textContent = editing?'✔ Done':'✏️ Edit'; };
 
-async function addFromImageSource(src, w, h, name){
+async function addFromImageSource(src, w, h, name, id, kind){
   const line = toLineArt(src, w, h);
-  const rec = {id:uid(), name:name||'Picture', kind:'import', w:line.width, h:line.height,
+  const rec = {id:id||uid(), name:name||'Picture', kind:kind||'import', w:line.width, h:line.height,
     line: await canvasBlob(line), paint:null, thumb: makeThumb(line,null,line.width,line.height), created:Date.now(), updated:0};
   await dbPut(rec); return rec.id;
 }
 let pdfjsP;
 function loadPdfJs(){
   if(!pdfjsP) pdfjsP = new Promise((res,rej)=>{
-    const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-    s.onload=()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; res(window.pdfjsLib); };
+    const s=document.createElement('script'); s.src='lib/pdf.min.js';
+    s.onload=()=>{ window.pdfjsLib.GlobalWorkerOptions.workerSrc='lib/pdf.worker.min.js'; res(window.pdfjsLib); };
     s.onerror=()=>{pdfjsP=null;rej(new Error('pdf'))}; document.head.appendChild(s);
   });
   return pdfjsP;
+}
+// Turns an image or PDF blob into one or more drawable sources
+async function* sourcesOf(blob, name){
+  if(blob.type==='application/pdf' || /\.pdf$/i.test(name||'')){
+    const lib = await loadPdfJs();
+    const pdf = await lib.getDocument({data: await blob.arrayBuffer()}).promise;
+    for(let p=1;p<=Math.min(pdf.numPages,20);p++){
+      const page = await pdf.getPage(p), v1 = page.getViewport({scale:1});
+      const vp = page.getViewport({scale: MAX_SIDE/Math.max(v1.width,v1.height)});
+      const c = mk(Math.round(vp.width), Math.round(vp.height)), x=c.getContext('2d');
+      x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+      await page.render({canvasContext:x, viewport:vp}).promise;
+      yield {src:c, w:c.width, h:c.height, page:p};
+    }
+  } else {
+    const im = await blobToImage(blob);
+    yield {src:im, w:im.naturalWidth, h:im.naturalHeight, page:1};
+  }
 }
 async function importFiles(files){
   if(!files.length) return;
   busy(true); let last=null, n=0;
   try{
-    for(const f of files){
-      if(f.type==='application/pdf' || /\.pdf$/i.test(f.name)){
-        const lib = await loadPdfJs();
-        const pdf = await lib.getDocument({data: await f.arrayBuffer()}).promise;
-        for(let p=1;p<=Math.min(pdf.numPages,20);p++){
-          const page = await pdf.getPage(p), v1 = page.getViewport({scale:1});
-          const vp = page.getViewport({scale: MAX_SIDE/Math.max(v1.width,v1.height)});
-          const c = mk(Math.round(vp.width), Math.round(vp.height)), x=c.getContext('2d');
-          x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
-          await page.render({canvasContext:x, viewport:vp}).promise;
-          last = await addFromImageSource(c,c.width,c.height,f.name); n++;
-        }
-      } else {
-        const im = await blobToImage(f);
-        last = await addFromImageSource(im, im.naturalWidth, im.naturalHeight, f.name); n++;
-      }
-    }
-  }catch(e){ toast(e.message==='pdf' ? 'Need internet the first time you add a PDF' : 'Oops, that picture would not open'); }
+    for(const f of files) for await (const s of sourcesOf(f, f.name)){ last = await addFromImageSource(s.src,s.w,s.h,f.name); n++; }
+  }catch(e){ toast('Oops, that picture would not open'); }
   busy(false);
   if(n===1 && last) openPage(last); else { showGallery(); if(n) toast(`Added ${n} pictures 🎉`); }
 }
+/* ---- Shared pictures: anything in the repo's pages/ folder reaches every device ---- */
+const REPO = (()=>{ const h=location.hostname, seg=location.pathname.split('/').filter(Boolean)[0];
+  return h.endsWith('.github.io') && seg ? h.split('.')[0]+'/'+seg : 'Tekcry/colouring'; })();
+let syncing=false;
+async function syncShared(){
+  if(syncing || !navigator.onLine) return; syncing=true;
+  try{
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/pages?t=${Date.now()}`, {cache:'no-store'});
+    if(!r.ok) return;
+    const list = (await r.json()).filter(f=>f.type==='file' && /\.(png|jpe?g|gif|webp|pdf)$/i.test(f.name));
+    const have = new Set((await dbAll()).map(x=>x.id));
+    let added=0;
+    for(const f of list){
+      const base = 'sh-'+f.sha.slice(0,12);
+      if(have.has(base+'-1')) continue;
+      try{
+        const res = await fetch('pages/'+encodeURIComponent(f.name), {cache:'no-store'});
+        if(!res.ok) continue;
+        const blob = await res.blob();
+        const typed = /\.pdf$/i.test(f.name) ? new Blob([blob],{type:'application/pdf'}) : blob;
+        for await (const s of sourcesOf(typed, f.name)){
+          const id = base+'-'+s.page; if(have.has(id)) continue;
+          await addFromImageSource(s.src,s.w,s.h,f.name,id,'shared'); added++;
+        }
+      }catch(e){}
+    }
+    if(added){ toast(`${added} new picture${added>1?'s':''} to colour! 🎉`); if($('#gallery').classList.contains('on')) showGallery(); }
+  }catch(e){} finally{ syncing=false; }
+}
+window.addEventListener('online', syncShared);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) syncShared(); });
+
 $('#fileIn').onchange = e => { const f=[...e.target.files]; e.target.value=''; importFiles(f); };
 $('#pasteBtn').onclick = async () => {
   try{
@@ -650,6 +686,7 @@ buildColours();
 (async()=>{
   try{ await ensureStarters(); }catch(e){ toast('Storage is not available in this browser'); }
   showGallery();
+  syncShared();
 })();
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
