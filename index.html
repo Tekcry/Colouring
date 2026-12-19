@@ -193,7 +193,15 @@ async function dbTx(mode, fn){
 }
 const dbGet = id => dbTx('readonly', s => s.get(id));
 const dbAll = () => dbTx('readonly', s => s.getAll());
-const dbPut = rec => dbTx('readwrite', s => s.put(rec));
+// Pictures are stored as raw bytes, not Blobs: iOS Safari can fail to read Blobs back from storage.
+async function toStored(v){ return (v instanceof Blob) ? {buf: await v.arrayBuffer(), type: v.type||'image/png'} : v; }
+function fromStored(v){ if(!v) return null; if(v instanceof Blob) return v; if(v.buf) return new Blob([v.buf],{type:v.type||'image/png'}); return null; }
+const dbPut = async rec => {
+  const out = Object.assign({}, rec);
+  if(out.line) out.line = await toStored(out.line);
+  if(out.paint) out.paint = await toStored(out.paint);
+  return dbTx('readwrite', s => s.put(out));
+};
 const dbDel = id => dbTx('readwrite', s => s.delete(id));
 if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
 
@@ -466,20 +474,34 @@ function setTool(t){
 document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 document.querySelectorAll('.size').forEach(b=>b.onclick=()=>{ sizeIdx=+b.dataset.size; document.querySelectorAll('.size').forEach(s=>s.classList.toggle('on',s===b)); });
 
+async function loadImg(stored){
+  const b = fromStored(stored); if(!b) return null;
+  try{ return await blobToImage(b); }catch(e){ return null; }
+}
+let opening=false;
 async function openPage(id){
-  busy(true);
-  const r = await dbGet(id); if(!r){ busy(false); return; }
-  cur = r; W=r.w; H=r.h;
-  pc.width=lc.width=W; pc.height=lc.height=H; stage.style.width=W+'px'; stage.style.height=H+'px';
-  px.clearRect(0,0,W,H); lx.clearRect(0,0,W,H);
-  if(r.line) lx.drawImage(await blobToImage(r.line),0,0,W,H);
-  if(r.paint) px.drawImage(await blobToImage(r.paint),0,0,W,H);
-  const ld = lx.getImageData(0,0,W,H).data; lineAlpha = new Uint8Array(W*H);
-  for(let i=0,j=3;i<lineAlpha.length;i++,j+=4) lineAlpha[i]=ld[j];
-  undoS=[]; redoS=[]; updUndo();
-  $('#gallery').classList.remove('on'); $('#paint').classList.add('on');
-  zs=1; tx=ty=0; requestAnimationFrame(layout);
-  busy(false);
+  if(opening) return; opening=true; busy(true);
+  try{
+    await saving;
+    const r = await dbGet(id); if(!r) return;
+    cur = r; W=r.w; H=r.h;
+    pc.width=lc.width=W; pc.height=lc.height=H; stage.style.width=W+'px'; stage.style.height=H+'px';
+    px.clearRect(0,0,W,H); lx.clearRect(0,0,W,H);
+    if(r.line){
+      let im = await loadImg(r.line);
+      if(!im && r.kind==='starter'){ // rebuild a damaged starter picture
+        const def = STARTERS.find(d=>d.id===r.id); if(def){ const c=renderStarter(def); lx.drawImage(c,0,0,W,H); r.line=await canvasBlob(c); await dbPut(r); }
+      } else if(im) lx.drawImage(im,0,0,W,H);
+      else toast('Oops, this picture could not load');
+    }
+    if(r.paint){ const im = await loadImg(r.paint); if(im) px.drawImage(im,0,0,W,H); }
+    const ld = lx.getImageData(0,0,W,H).data; lineAlpha = new Uint8Array(W*H);
+    for(let i=0,j=3;i<lineAlpha.length;i++,j+=4) lineAlpha[i]=ld[j];
+    undoS=[]; redoS=[]; updUndo();
+    $('#gallery').classList.remove('on'); $('#paint').classList.add('on');
+    zs=1; tx=ty=0; requestAnimationFrame(layout);
+  }catch(e){ toast('Oops, try that again'); }
+  finally{ busy(false); opening=false; }
 }
 function layout(){
   if(!cur) return;
