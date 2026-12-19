@@ -111,7 +111,6 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
   <div class="ghead">
     <h1>Colouring Fun</h1>
     <button class="pill" id="pasteBtn">📋 Paste</button>
-    <button class="pill" id="editBtn">✏️ Edit</button>
   </div>
   <div class="gscroll">
     <h2>My pictures</h2>
@@ -322,7 +321,6 @@ async function ensureStarters(){
 }
 
 /* ================= Gallery ================= */
-let editing = false;
 async function showGallery(){
   $('#paint').classList.remove('on'); $('#gallery').classList.add('on');
   const all = await dbAll();
@@ -337,23 +335,11 @@ async function showGallery(){
 }
 function tile(r){
   const b = document.createElement('div'); b.className='tile';
-  b.innerHTML = `<img src="${r.thumb}" alt="">${r.line?'':'<span class="blank">📄<br>Blank paper</span>'}<button class="x">${r.kind==='starter'?'↺':'✕'}</button>`;
-  b.onclick = e => { if(e.target.classList.contains('x')) return; openPage(r.id); };
-  b.querySelector('.x').onclick = async e => {
-    e.stopPropagation();
-    if(r.kind==='import'||r.kind==='shared'){
-      if(await confirmBox('Delete this picture?','It will be gone from this device.')){
-        if(r.kind==='shared') await dbPut({id:r.id, kind:'hidden'}); else await dbDel(r.id);
-        showGallery(); }
-    } else {
-      if(await confirmBox('Rub it all out?','This picture will go back to blank.')){
-        r.paint=null; r.updated=0; r.thumb = makeThumb(r.line?await blobToImage(r.line):null,null,r.w,r.h); await dbPut(r); showGallery();
-      }
-    }
-  };
+  b.innerHTML = `<img src="${r.thumb}" alt="">${r.line?'':'<span class="blank">📄<br>Blank paper</span>'}`;
+  b.onclick = () => openPage(r.id);
   return b;
 }
-$('#editBtn').onclick = () => { editing=!editing; $('#gallery').classList.toggle('editing',editing); $('#editBtn').classList.toggle('on',editing); $('#editBtn').textContent = editing?'✔ Done':'✏️ Edit'; };
+
 
 async function addFromImageSource(src, w, h, name, id, kind){
   const line = toLineArt(src, w, h);
