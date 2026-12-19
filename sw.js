@@ -1,5 +1,5 @@
 // Bump VERSION when you update files so iPads pick up the new version.
-const VERSION = 'colouring-v5';
+const VERSION = 'colouring-v6';
 const FILES = ['./', 'index.html', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'lib/pdf.min.js', 'lib/pdf.worker.min.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

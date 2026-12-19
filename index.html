@@ -19,7 +19,7 @@
   --safe-l:env(safe-area-inset-left); --safe-r:env(safe-area-inset-right);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+html,body{touch-action:manipulation;margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
   font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,-apple-system,sans-serif;overscroll-behavior:none}
 button{font-family:inherit;color:inherit;border:0;background:none;touch-action:manipulation;cursor:pointer}
 .screen{position:fixed;inset:0;display:none;flex-direction:column}
@@ -37,6 +37,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
 @media (min-width:700px){.grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
 .tile{position:relative;background:#fff;border-radius:22px;box-shadow:var(--shadow);aspect-ratio:4/3;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.tile:active{transform:scale(.96)}
 .tile img{width:100%;height:100%;object-fit:contain;pointer-events:none}
 .tile.add{flex-direction:column;gap:4px;font-weight:800;font-size:17px;border:4px dashed #ffb3d4;box-shadow:none;background:#fffafd}
 .tile.add .big{font-size:44px;line-height:1}
@@ -53,7 +54,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
 .ib:active,.tool:active,.sw:active{transform:scale(.92)}
 .ib.dim{opacity:.35}
 #viewport{flex:1;position:relative;overflow:hidden;touch-action:none;margin:0 calc(var(--safe-r) + 8px) 0 calc(var(--safe-l) + 8px);border-radius:20px;background:#f3dbe8}
-#stage{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.12)}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;will-change:transform;contain:strict}
 #stage canvas{position:absolute;left:0;top:0;display:block}
 #line{pointer-events:none}
 #zoomReset{position:absolute;right:10px;top:10px;display:none;z-index:3}
@@ -170,7 +171,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
 (() => {
 'use strict';
 const $ = s => document.querySelector(s);
-const MAX_SIDE = 1600, UNDO_MAX = 10, LINE_T = 110;
+const MAX_SIDE = 1600, UNDO_MAX = 8, LINE_T = 110;
 
 /* ================= IndexedDB ================= */
 let dbp;
@@ -438,7 +439,7 @@ $('#pasteBtn').onclick = async () => {
 
 /* ================= Paint screen ================= */
 const vp = $('#viewport'), stage = $('#stage'), pc = $('#paintC'), lc = $('#line');
-const px = pc.getContext('2d',{willReadFrequently:true}), lx = lc.getContext('2d',{willReadFrequently:true});
+const px = pc.getContext('2d'), lx = lc.getContext('2d');
 let cur = null, lineAlpha = null, W=0, H=0;
 let undoS=[], redoS=[];
 let tool='brush', sizeIdx=1, colour='#ff3b5c', sticker='⭐';
@@ -497,7 +498,7 @@ async function openPage(id){
     if(r.paint){ const im = await loadImg(r.paint); if(im) px.drawImage(im,0,0,W,H); }
     const ld = lx.getImageData(0,0,W,H).data; lineAlpha = new Uint8Array(W*H);
     for(let i=0,j=3;i<lineAlpha.length;i++,j+=4) lineAlpha[i]=ld[j];
-    undoS=[]; redoS=[]; updUndo();
+    undoS.forEach(recycle); redoS.forEach(recycle); undoS=[]; redoS=[]; pool=[]; updUndo();
     $('#gallery').classList.remove('on'); $('#paint').classList.add('on');
     zs=1; tx=ty=0; requestAnimationFrame(layout);
   }catch(e){ toast('Oops, try that again'); }
@@ -518,18 +519,24 @@ window.addEventListener('resize', ()=>setTimeout(layout,60));
 $('#zoomReset').onclick = () => { zs=1; tx=ty=0; applyT(); };
 
 /* ---- undo/redo ---- */
-function snap(){ return px.getImageData(0,0,W,H); }
-function pushUndo(s){ undoS.push(s); if(undoS.length>UNDO_MAX) undoS.shift(); redoS=[]; updUndo(); }
+let pool=[];
+function snap(){
+  let c = pool.pop(); if(!c || c.width!==W || c.height!==H) c = mk(W,H);
+  const x=c.getContext('2d'); x.clearRect(0,0,W,H); x.drawImage(pc,0,0); return c;
+}
+function restore(c){ px.clearRect(0,0,W,H); px.drawImage(c,0,0); }
+function recycle(c){ if(c && pool.length<4) pool.push(c); }
+function pushUndo(s){ undoS.push(s); if(undoS.length>UNDO_MAX) recycle(undoS.shift()); redoS.forEach(recycle); redoS=[]; updUndo(); }
 function updUndo(){ $('#undoBtn').classList.toggle('dim',!undoS.length); $('#redoBtn').classList.toggle('dim',!redoS.length); }
-$('#undoBtn').onclick = () => { if(!undoS.length) return; redoS.push(snap()); px.putImageData(undoS.pop(),0,0); updUndo(); dirty(); };
-$('#redoBtn').onclick = () => { if(!redoS.length) return; undoS.push(snap()); px.putImageData(redoS.pop(),0,0); updUndo(); dirty(); };
+$('#undoBtn').onclick = () => { if(!undoS.length) return; redoS.push(snap()); const u=undoS.pop(); restore(u); recycle(u); updUndo(); dirty(); };
+$('#redoBtn').onclick = () => { if(!redoS.length) return; undoS.push(snap()); const r=redoS.pop(); restore(r); recycle(r); updUndo(); dirty(); };
 $('#clearBtn').onclick = async () => {
   if(await confirmBox('Start again?','All the colouring will be rubbed out.')){ pushUndo(snap()); px.clearRect(0,0,W,H); dirty(); }
 };
 
 /* ---- autosave ---- */
 let saveT=null, saving=Promise.resolve();
-function dirty(){ clearTimeout(saveT); saveT=setTimeout(saveNow,700); }
+function dirty(){ clearTimeout(saveT); saveT=setTimeout(()=>{ if(ptrs.size) dirty(); else saveNow(); },2000); }
 function saveNow(){
   clearTimeout(saveT); saveT=null; if(!cur) return saving;
   const rec=cur;
@@ -609,27 +616,31 @@ function bucket(pt){
     return Math.abs(d[j]-sr)+Math.abs(d[j+1]-sg)+Math.abs(d[j+2]-sb)+Math.abs(a-sa) < 60; };
   const ok = i => lineAlpha[i]<LINE_T && same(i);
   const mask = new Uint8Array(W*H), stack=[sx,sy];
+  let x1=sx,x2=sx,y1=sy,y2=sy;
   while(stack.length){
     const y=stack.pop(), x0=stack.pop(); let x=x0;
     while(x>=0 && !mask[y*W+x] && ok(y*W+x)) x--; x++;
     let up=false, dn=false;
+    if(y<y1)y1=y; if(y>y2)y2=y; if(x<x1)x1=x;
     for(; x<W && !mask[y*W+x] && ok(y*W+x); x++){
-      mask[y*W+x]=1;
+      mask[y*W+x]=1; if(x>x2)x2=x;
       if(y>0){ const u=(y-1)*W+x; if(!mask[u]&&ok(u)){ if(!up){stack.push(x,y-1);up=true;} } else up=false; }
       if(y<H-1){ const v=(y+1)*W+x; if(!mask[v]&&ok(v)){ if(!dn){stack.push(x,y+1);dn=true;} } else dn=false; }
     }
   }
   // grow under the lines a little so there's no white halo
+  x1=Math.max(1,x1-3); y1=Math.max(1,y1-3); x2=Math.min(W-2,x2+3); y2=Math.min(H-2,y2+3);
   for(let it=0; it<3; it++){
     const add=[];
-    for(let y=1;y<H-1;y++) for(let x=1;x<W-1;x++){
+    for(let y=y1;y<=y2;y++) for(let x=x1;x<=x2;x++){
       const i=y*W+x; if(mask[i] || lineAlpha[i]<30) continue;
       if(mask[i-1]||mask[i+1]||mask[i-W]||mask[i+W]) add.push(i);
     }
     for(const i of add) mask[i]=1;
   }
-  for(let i=0;i<mask.length;i++) if(mask[i]){ const j=i*4; d[j]=fr; d[j+1]=fg; d[j+2]=fb; d[j+3]=255; }
-  px.putImageData(img,0,0);
+  const bw=x2-x1+1, bh=y2-y1+1, part=px.getImageData(x1,y1,bw,bh), pd=part.data;
+  for(let y=y1;y<=y2;y++) for(let x=x1;x<=x2;x++){ const i=y*W+x; if(mask[i]){ const j=((y-y1)*bw+(x-x1))*4; pd[j]=fr; pd[j+1]=fg; pd[j+2]=fb; pd[j+3]=255; } }
+  px.putImageData(part,x1,y1);
   return true;
 }
 function placeSticker(pt){
@@ -649,18 +660,21 @@ vp.addEventListener('pointerdown', e => {
     if(['brush','rainbow','sparkle','eraser'].includes(tool)){ mode='draw'; last=downPt; strokeSeg(downPt,{x:downPt.x+0.01,y:downPt.y}); }
     else mode='tap';
   } else if(ptrs.size===2){
-    if(mode==='draw' && before) px.putImageData(before,0,0);
-    mode='pinch'; before=null;
+    if(mode==='draw' && before){ queue=[]; restore(before); }
+    recycle(before); mode='pinch'; before=null;
     const [a,b]=[...ptrs.values()], r=vp.getBoundingClientRect();
     pinch={d0:Math.hypot(a.x-b.x,a.y-b.y), m0x:(a.x+b.x)/2-r.left, m0y:(a.y+b.y)/2-r.top, s0:zs, tx0:tx, ty0:ty};
   }
 });
+let queue=[], rafId=0;
+function flush(){ rafId=0; for(const p of queue){ strokeSeg(last,p); last=p; } queue=[]; }
 vp.addEventListener('pointermove', e => {
   if(!ptrs.has(e.pointerId)) return;
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(mode==='draw'){
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-    for(const ev of (evs.length?evs:[e])){ const p=toCanvas(ev); strokeSeg(last,p); moved+=Math.hypot(p.x-last.x,p.y-last.y); last=p; }
+    for(const ev of (evs.length?evs:[e])) queue.push(toCanvas(ev));
+    if(!rafId) rafId=requestAnimationFrame(flush);
   } else if(mode==='tap'){
     const p=toCanvas(e); moved=Math.hypot(p.x-downPt.x,p.y-downPt.y);
   } else if(mode==='pinch' && ptrs.size>=2){
@@ -677,16 +691,16 @@ vp.addEventListener('pointermove', e => {
 function endPtr(e){
   if(!ptrs.has(e.pointerId)) return;
   ptrs.delete(e.pointerId);
-  if(mode==='draw' && ptrs.size===0){ pushUndo(before); dirty(); mode=null; before=null; }
+  if(mode==='draw' && ptrs.size===0){ if(rafId){cancelAnimationFrame(rafId);} flush(); pushUndo(before); dirty(); mode=null; before=null; }
   else if(mode==='tap' && ptrs.size===0){
     const changed = tool==='fill' ? bucket(downPt) : (placeSticker(downPt), true);
-    if(changed){ pushUndo(before); dirty(); }
+    if(changed){ pushUndo(before); dirty(); } else recycle(before);
     mode=null; before=null;
   }
   else if(mode==='pinch' && ptrs.size===0){ mode=null; }
 }
 vp.addEventListener('pointerup', endPtr);
-vp.addEventListener('pointercancel', e => { if(mode==='draw'&&before) px.putImageData(before,0,0); mode=null; ptrs.delete(e.pointerId); });
+vp.addEventListener('pointercancel', e => { if(mode==='draw'&&before){ queue=[]; restore(before); recycle(before); before=null; } mode=null; ptrs.delete(e.pointerId); });
 document.addEventListener('gesturestart', e=>e.preventDefault());
 document.addEventListener('dblclick', e=>e.preventDefault());
 
