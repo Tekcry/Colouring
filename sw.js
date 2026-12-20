@@ -1,18 +1,25 @@
-// Bump VERSION when you update files so iPads pick up the new version.
-const VERSION = 'colouring-v8';
+// Bump VERSION when you update files so devices pick up the new version.
+const VERSION = 'colouring-v9';
 const FILES = ['./', 'index.html', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'lib/pdf.min.js', 'lib/pdf.worker.min.js'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))));
-  self.clients.claim();
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
+  self.skipWaiting();
 });
-// Network first (so updates show straight away), cache when offline.
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+
+// App files: open instantly from the saved copy, refresh the saved copy in the background.
 self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url);
-  if (e.request.method !== 'GET') return;
-  if (u.origin !== location.origin ) return;
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const c = r.clone(); caches.open(VERSION).then(ca => ca.put(e.request, c)); }
-    return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
+  const req = e.request, u = new URL(req.url);
+  if (req.method !== 'GET' || u.origin !== location.origin) return;   // GitHub API etc. go straight to the internet
+  if (u.pathname.includes('/pages/')) return;                          // shared pictures are stored by the app itself
+  const key = req.mode === 'navigate' ? 'index.html' : req;
+  e.respondWith(caches.open(VERSION).then(async cache => {
+    const hit = await cache.match(key, { ignoreSearch: true });
+    const net = fetch(req, { cache: 'no-cache' }).then(r => { if (r.ok) cache.put(key, r.clone()); return r; }).catch(() => null);
+    if (hit) { e.waitUntil(net); return hit; }
+    return (await net) || cache.match('index.html') || Response.error();
+  }));
 });

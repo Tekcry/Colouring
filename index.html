@@ -338,6 +338,7 @@ async function ensureStarters(){
 
 /* ================= Gallery ================= */
 async function showGallery(){
+  if(updateReady){ location.reload(); return; }
   $('#paint').classList.remove('on'); $('#gallery').classList.add('on');
   const all = await dbAll();
   const mine = all.filter(r=>r.kind==='import'||r.kind==='shared').sort((a,b)=>(b.updated||b.created)-(a.updated||a.created));
@@ -748,7 +749,18 @@ buildColours();
   showGallery();
   syncShared();
 })();
-if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Offline + instant start. A new version is applied quietly on the gallery screen, never mid-colouring.
+let updateReady=false;
+if('serviceWorker' in navigator){
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) reg.update().catch(()=>{}); });
+  }).catch(()=>{});
+  navigator.serviceWorker.addEventListener('controllerchange', ()=>{
+    if(!hadSW) return; updateReady=true;
+    if($('#gallery').classList.contains('on') && !$('.modal.on')) location.reload();
+  });
+}
 })();
 </script>
 </body>
