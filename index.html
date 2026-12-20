@@ -48,7 +48,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
 .tile.add{flex-direction:column;gap:4px;font-weight:800;font-size:17px;border:4px dashed #ffb3d4;box-shadow:none;background:#fffafd}
 .tile.add .big{font-size:44px;line-height:1}
 .tile .x{position:absolute;top:6px;right:6px;width:40px;height:40px;border-radius:50%;background:#ff4d6d;color:#fff;font-size:22px;font-weight:900;display:none;align-items:center;justify-content:center;box-shadow:var(--shadow)}
-.editing .tile .x{display:flex}
+.tile .x{display:flex;top:8px;right:8px;width:44px;height:44px;font-size:20px}
 .tile .blank{position:absolute;text-align:center;font-weight:800;font-size:18px;opacity:.55;pointer-events:none;line-height:1.5}
 .empty{opacity:.6;font-size:16px;margin:4px 6px 0}
 
@@ -126,7 +126,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
     <h2>Ready to colour</h2>
     <div class="grid" id="starterGrid"></div>
   </div>
-  <input type="file" id="fileIn" accept="image/*,application/pdf" multiple hidden>
+  <input type="file" id="fileIn" accept="application/pdf,.pdf" multiple hidden>
 </section>
 
 <!-- ============ PAINT ============ -->
@@ -352,8 +352,13 @@ async function showGallery(){
 }
 function tile(r){
   const b = document.createElement('div'); b.className='tile';
-  b.innerHTML = `<img src="${r.thumb}" alt="">${r.line?'':'<span class="blank">📄<br>Blank paper</span>'}`;
-  b.onclick = () => openPage(r.id);
+  b.innerHTML = `<img src="${r.thumb}" alt="">${r.line?'':'<span class="blank">📄<br>Blank paper</span>'}${r.kind==='import'?'<button class="x" aria-label="Delete">🗑️</button>':''}`;
+  b.onclick = e => { if(e.target.closest('.x')) return; openPage(r.id); };
+  const x = b.querySelector('.x');
+  if(x) x.onclick = async e => {
+    e.stopPropagation();
+    if(await confirmBox('Delete this picture?','The picture and its colouring will be gone from this device.')){ await dbDel(r.id); showGallery(); }
+  };
   return b;
 }
 

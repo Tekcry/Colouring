@@ -1,5 +1,5 @@
 // Bump VERSION when you update files so devices pick up the new version.
-const VERSION = 'colouring-v9';
+const VERSION = 'colouring-v10';
 const FILES = ['./', 'index.html', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'lib/pdf.min.js', 'lib/pdf.worker.min.js'];
 
 self.addEventListener('install', e => {
