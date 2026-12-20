@@ -33,6 +33,12 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
 .pill{background:#fff;border-radius:999px;padding:10px 16px;font-size:17px;font-weight:700;box-shadow:var(--shadow)}
 .pill.on{background:var(--pink);color:#fff}
 .gscroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(var(--safe-b) + 20px)}
+#ptr{height:0;overflow:hidden;display:flex;align-items:flex-end;justify-content:center;gap:8px;font-weight:800;font-size:17px;opacity:.75}
+#ptr.anim{transition:height .25s}
+#ptrIcon{display:inline-block;transition:transform .2s}
+#ptr.ready #ptrIcon{transform:rotate(180deg)}
+#ptr.spin #ptrIcon{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .gscroll h2{font-size:20px;margin:14px 4px 8px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
 @media (min-width:700px){.grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
@@ -113,7 +119,8 @@ button{font-family:inherit;color:inherit;border:0;background:none;touch-action:m
     <h1>Colouring Fun</h1>
     <button class="pill" id="pasteBtn">📋 Paste</button>
   </div>
-  <div class="gscroll">
+  <div class="gscroll" id="gscroll">
+    <div id="ptr"><span id="ptrIcon">⬇️</span> <span id="ptrText">Pull down for new pictures</span></div>
     <h2>My pictures</h2>
     <div class="grid" id="myGrid"></div>
     <h2>Ready to colour</h2>
@@ -395,12 +402,13 @@ async function importFiles(files){
 /* ---- Shared pictures: anything in the repo's pages/ folder reaches every device ---- */
 const REPO = (()=>{ const h=location.hostname, seg=location.pathname.split('/').filter(Boolean)[0];
   return h.endsWith('.github.io') && seg ? h.split('.')[0]+'/'+seg : 'Tekcry/colouring'; })();
-let syncing=false;
-async function syncShared(){
-  if(syncing || !navigator.onLine) return; syncing=true;
+let syncP=null;
+function syncShared(){ if(!syncP) syncP = doSync().finally(()=>{ syncP=null; }); return syncP; }
+async function doSync(){
+  if(!navigator.onLine) return 'offline';
   try{
     const r = await fetch(`https://api.github.com/repos/${REPO}/contents/pages?t=${Date.now()}`, {cache:'no-store'});
-    if(!r.ok) return;
+    if(!r.ok) return r.status===404 ? 0 : 'error';
     const list = (await r.json()).filter(f=>f.type==='file' && /\.(png|jpe?g|gif|webp|pdf)$/i.test(f.name));
     const have = new Set((await dbAll()).map(x=>x.id));
     let added=0;
@@ -419,11 +427,40 @@ async function syncShared(){
       }catch(e){}
     }
     if(added){ toast(`${added} new picture${added>1?'s':''} to colour! 🎉`); if($('#gallery').classList.contains('on')) showGallery(); }
-  }catch(e){} finally{ syncing=false; }
+    return added;
+  }catch(e){ return 'error'; }
 }
 window.addEventListener('online', syncShared);
 setInterval(()=>{ if(!document.hidden) syncShared(); }, 5*60*1000);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) syncShared(); });
+
+/* ---- Pull down on the gallery to check GitHub for new pictures ---- */
+(()=>{
+  const sc=$('#gscroll'), ptr=$('#ptr'), txt=$('#ptrText'), PULL=80;
+  let y0=null, dist=0, busyPull=false;
+  const setH=h=>{ ptr.style.height=h+'px'; };
+  sc.addEventListener('touchstart', e=>{ if(busyPull||sc.scrollTop>0||e.touches.length>1){y0=null;return;} y0=e.touches[0].clientY; dist=0; ptr.classList.remove('anim'); }, {passive:true});
+  sc.addEventListener('touchmove', e=>{
+    if(y0===null) return;
+    const dy=e.touches[0].clientY-y0;
+    if(dy<=0 || sc.scrollTop>0){ dist=0; setH(0); return; }
+    e.preventDefault();
+    dist=Math.min(140, dy*0.55); setH(dist);
+    const ready=dist>=PULL; ptr.classList.toggle('ready',ready);
+    txt.textContent = ready ? 'Let go to check' : 'Pull down for new pictures';
+  }, {passive:false});
+  sc.addEventListener('touchend', async ()=>{
+    if(y0===null) return; y0=null; ptr.classList.add('anim');
+    if(dist<PULL){ setH(0); ptr.classList.remove('ready'); return; }
+    busyPull=true; ptr.classList.remove('ready'); ptr.classList.add('spin'); setH(56);
+    $('#ptrIcon').textContent='🔄'; txt.textContent='Checking for new pictures…';
+    const t0=Date.now(), res = await syncShared();
+    if(Date.now()-t0<700) await new Promise(r=>setTimeout(r,700-(Date.now()-t0)));
+    ptr.classList.remove('spin'); $('#ptrIcon').textContent = res==='offline'||res==='error' ? '📡' : res ? '🎉' : '✅';
+    txt.textContent = res==='offline' ? 'No internet right now' : res==='error' ? 'Could not check, try again soon' : res ? `${res} new picture${res>1?'s':''}!` : 'All up to date';
+    setTimeout(()=>{ setH(0); setTimeout(()=>{ $('#ptrIcon').textContent='⬇️'; txt.textContent='Pull down for new pictures'; busyPull=false; },260); }, 1200);
+  });
+})();
 
 $('#fileIn').onchange = e => { const f=[...e.target.files]; e.target.value=''; importFiles(f); };
 $('#pasteBtn').onclick = async () => {
